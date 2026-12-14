@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大氣輻射傳輸 Atmospheric Radiative Transfer</title>
+<style>
+:root{--bg:#0d1220;--card:#161e33;--card2:#111830;--ink:#e9edf7;--mut:#a3aec9;--acc:#ffd54f;--acc2:#64b5f6;--line:#2a3757;--good:#81c784}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:linear-gradient(180deg,#090d18,var(--bg));color:var(--ink);line-height:1.55}
+header{padding:22px 16px 6px;max-width:1120px;margin:auto}
+h1{font-size:1.55rem;margin:.1em 0}.sub{color:var(--mut);margin:.2em 0 1em}
+main{max-width:1120px;margin:auto;padding:8px 14px 30px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{font-size:1.05rem;margin:.1em 0 .6em;color:var(--acc)}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:900px){.grid{grid-template-columns:330px 1fr}.grid2{grid-template-columns:1fr 1fr}}
+label.ctl{display:block;margin:.6em 0;font-size:.92rem}
+label.ctl span{display:flex;justify-content:space-between;color:var(--mut)}
+label.ctl b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:.7em 0}
+button{background:#22304f;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 12px;cursor:pointer;font-size:.9rem}
+button:hover{background:#2c4066}button.on{background:var(--acc);color:#2a1e00;font-weight:700}
+canvas{width:100%;height:auto;background:var(--card2);border:1px solid var(--line);border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:9px}
+.stat{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.stat .k{color:var(--mut);font-size:.78rem}.stat .v{font-size:1.1rem;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{color:var(--mut);font-size:.75rem;font-weight:400}
+.note{color:var(--mut);font-size:.88rem}.warn{color:var(--acc)}
+.eq{font-family:Georgia,serif;background:var(--card2);border-radius:9px;padding:9px 12px;overflow-x:auto;white-space:nowrap}
+footer{max-width:1120px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:.85rem}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.84rem;color:var(--mut);margin-top:6px}
+.sw{display:inline-block;width:12px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌡️ 大氣輻射傳輸 <span style="color:var(--mut);font-size:.95rem">Atmospheric Radiative Transfer</span></h1>
+<p class="sub">24 層灰體大氣：長波 Schwarzschild 方程逐層遞迴 + 短波雙流（two-stream）解析解。調整溫室氣體與雲剖面，即時看加熱率、OLR 與地表能量收支閉合。</p>
+</header>
+<main>
+<div class="grid">
+<section class="card">
+<h2>大氣與地表參數</h2>
+<div class="btns">
+<button id="preset-present" class="on">🌍 現今（全球平均近似）</button>
+<button id="preset-noghg">🚫 無溫室氣體</button>
+<button id="preset-2xco2">🏭 2×CO₂</button>
+<button id="preset-highcloud">☁️ 高雲卷雲</button>
+<button id="preset-lowcloud">🌥️ 低雲層雲</button>
+<button id="preset-snow">❄️ 雪地高反照</button>
+</div>
+<label class="ctl"><span>地表溫度 T<sub>s</sub> <b id="v-Ts"></b></span>
+<input id="in-Ts" type="range" min="-20" max="40" step="0.5" value="15"></label>
+<label class="ctl"><span>溫度遞減率 Γ <b id="v-lapse"></b></span>
+<input id="in-lapse" type="range" min="3" max="9.8" step="0.1" value="6.5"></label>
+<label class="ctl"><span>CO₂ 濃度 <b id="v-co2"></b></span>
+<input id="in-co2" type="range" min="0" max="2000" step="10" value="420"></label>
+<label class="ctl"><span>CH₄ 濃度 <b id="v-ch4"></b></span>
+<input id="in-ch4" type="range" min="0" max="6000" step="50" value="1900"></label>
+<label class="ctl"><span>相對濕度（水氣量） <b id="v-rh"></b></span>
+<input id="in-rh" type="range" min="0" max="100" step="1" value="80"></label>
+<label class="ctl"><span>雲量 <b id="v-cf"></b></span>
+<input id="in-cf" type="range" min="0" max="100" step="1" value="50"></label>
+<label class="ctl"><span>雲頂氣壓 <b id="v-ct"></b></span>
+<input id="in-ct" type="range" min="150" max="900" step="10" value="600"></label>
+<label class="ctl"><span>雲光學厚度 τ<sub>c</sub> <b id="v-ctau"></b></span>
+<input id="in-ctau" type="range" min="0.5" max="30" step="0.5" value="2.5"></label>
+<label class="ctl"><span>地表反照率 <b id="v-alb"></b></span>
+<input id="in-alb" type="range" min="0" max="0.9" step="0.01" value="0.12"></label>
+<label class="ctl"><span>太陽天頂角 <b id="v-zen"></b></span>
+<input id="in-zen" type="range" min="0" max="85" step="1" value="75"></label>
+<label class="ctl"><span>氣膠光學厚度 <b id="v-aer"></b></span>
+<input id="in-aer" type="range" min="0" max="1" step="0.02" value="0.12"></label>
+<p class="note">吸收係數為<span class="warn">簡化值（灰體近似，教學模型）</span>：長波光學厚度由 CO₂／CH₄／O₃（均勻混合）與水氣（隨剖面）以固定係數合成，不解析光譜吸收帶，故 CO₂ 倍增的 OLR 變化大於真實光譜計算（輻射強迫約 3.7 W/m²）；定量結果僅供教學比較。*固定相對濕度下 OLR 有上限，吸收短波超過上限時無平衡溫度（失控溫室效應的教學示意）。天頂角 75° 對應全球平均入射短波 ≈ 340 W/m² 的近似；單一太陽角度近似使行星反照率略偏高（示意）。</p>
+</section>
+<div style="display:grid;gap:14px;align-content:start">
+<section class="card">
+<h2>能量收支診斷（W/m²）</h2>
+<div class="stats" id="stats"></div>
+<p class="note" id="closure"></p>
+</section>
+<div class="grid grid2">
+<section class="card">
+<h2>輻射通量剖面</h2>
+<canvas id="cv-flux" width="520" height="430"></canvas>
+<div class="legend">
+<span><span class="sw" style="background:#ffd54f"></span>SW 向下</span>
+<span><span class="sw" style="background:#ff8a65"></span>SW 向上</span>
+<span><span class="sw" style="background:#64b5f6"></span>LW 向下</span>
+<span><span class="sw" style="background:#ba68c8"></span>LW 向上</span>
+</div>
+</section>
+<section class="card">
+<h2>輻射加熱率剖面</h2>
+<canvas id="cv-heat" width="520" height="430"></canvas>
+<div class="legend"><span>淨加熱率（K/day）：正為加熱、負為冷卻；典型對流層長波冷卻約 −1～−2 K/day。</span></div>
+</section>
+</div>
+</div>
+</div>
+<section class="card">
+<h2>模型方程</h2>
+<p class="eq">長波（Schwarzschild，灰體）：F↑<sub>i+1</sub> = F↑<sub>i</sub>(1−ε<sub>i</sub>) + ε<sub>i</sub>σT<sub>i</sub>⁴，　ε<sub>i</sub> = 1 − exp(−1.66 τ<sub>i</sub>)</p>
+<p class="eq">短波（雙流）：dI<sup>+</sup>/dτ = (I<sup>+</sup>−J<sup>+</sup>)/μ₁，　dI<sup>−</sup>/dτ = −(I<sup>−</sup>−J<sup>−</sup>)/μ₁，　μ₁ = 1/√3，J 含散射（ω, g）與直射太陽束</p>
+<p class="eq">加熱率：HR<sub>i</sub> = (g/c<sub>p</sub>) · [F<sub>net</sub>(層頂) − F<sub>net</sub>(層底)] / Δp<sub>i</sub>　（K/day）</p>
+<p class="note">短波每層以 2×2 矩陣指數解析傳播（含直射束特解），整柱組裝線性系統求解，邊界條件為大氣頂無向下漫射、地表 Lambert 反射。雲以晴空／有雲雙柱依雲量加權。能量閉合檢查：大氣頂淨通量 − 地表淨通量 = 大氣層吸收（逐層加熱率積分），殘差應為數值零。「平衡地表溫度」以二分法求大氣頂淨通量為零的 T<sub>s</sub>（固定遞減率與濕度剖面形狀的<span class="warn">教學近似</span>，不含回饋）。</p>
+</section>
+</main>
+<footer>
+<p>免責聲明：本網站為非營利教育用途之教學模型，吸收係數為簡化示意值（灰體近似），結果不代表真實大氣輻射傳輸之定量計算，亦不構成氣候預測或專業建議。</p>
+</footer>
+<script>
+'use strict';
+/* ===== Atmospheric radiative transfer: grey LW Schwarzschild + SW two-stream ===== */
+var SIGMA = 5.670374419e-8, CP = 1004, GRAV = 9.81, S0 = 1361;
+var NL = 24;                                   // layers, surface -> TOA
+var MU1 = 1 / Math.sqrt(3);                    // two-stream quadrature angle
+var P_SURF = 1000, P_TOA = 10;                 // hPa
+var P_IF = [];                                 // interface pressures, 0=surface
+for (var k = 0; k <= NL; k++) P_IF.push(P_SURF * Math.pow(P_TOA / P_SURF, k / NL));
+
+function planck(T) { return SIGMA * Math.pow(T, 4); }   // broadband sigma T^4
+
+var DEFAULTS = {
+  TsC: 15, lapse: 6.5, co2: 420, ch4: 1900, rh: 80,
+  cloudFrac: 0.5, cloudTop: 600, cloudTau: 2.5,
+  albedo: 0.12, zenithDeg: 75, aerosolTau: 0.12,
+  o3Scale: 1, rayleighScale: 1
+};
+function withDefaults(params) {
+  var p = {}, key;
+  for (key in DEFAULTS) p[key] = DEFAULTS[key];
+  if (params) for (key in params) p[key] = params[key];
+  return p;
+}
+function layerTemperature(pMid, Ts, lapse) {
+  var zKm = 7.5 * Math.log(P_SURF / pMid);            // scale-height approx
+  if (zKm <= 11) return Math.max(Ts - lapse * zKm, 180);
+  var Ttrop = Math.max(Ts - lapse * 11, 180);
+  return Math.min(Ttrop + 1.2 * (zKm - 11), 265);     // schematic stratosphere
+}
+function satSpecificHumidity(T, pHpa) {
+  var Tc = T - 273.15;
+  var es = 6.1094 * Math.exp(17.625 * Tc / (Tc + 243.04));  // hPa
+  return 0.622 * es / Math.max(pHpa, es + 1);
+}
+function buildLayers(p) {
+  var Ts = p.TsC + 273.15, layers = [];
+  // aerosol vertical weights (exp decay, normalised below)
+  var aerW = [], aerSum = 0;
+  for (var i = 0; i < NL; i++) {
+    var pBot = P_IF[i], pTop = P_IF[i + 1], dp = pBot - pTop;
+    var pMid = Math.sqrt(pBot * pTop);
+    var zKm = 7.5 * Math.log(P_SURF / pMid);
+    var T = layerTemperature(pMid, Ts, p.lapse);
+    var rhI = p.rh / 100 * (0.6 + 0.4 * pMid / P_SURF);
+    // cap q by a decaying profile so the warm, thin stratosphere stays dry
+    var qCap = satSpecificHumidity(Ts, P_SURF) * Math.pow(pMid / P_SURF, 2);
+    var q = Math.min(rhI * satSpecificHumidity(T, pMid), qCap);
+    // --- longwave optical depth (simplified grey coefficients, labelled) ---
+    var tauLW = dp / P_SURF * (0.4 * p.co2 / 400 + 0.06 * p.ch4 / 1900 + 0.03 * p.o3Scale)
+      + 0.035 * q * dp * 100 / GRAV;                  // water vapour path term
+    var w = dp * Math.exp(-zKm / 1.5); aerW.push(w); aerSum += w;
+    layers.push({ pBot: pBot, pTop: pTop, dp: dp, pMid: pMid, zKm: zKm, T: T, q: q, tauLW: tauLW });
+  }
+  for (var j = 0; j < NL; j++) {
+    var L = layers[j];
+    // --- shortwave optical properties: Rayleigh + aerosol + H2O absorption ---
+    var tauRay = 0.07 * p.rayleighScale * L.dp / P_SURF;
+    var tauAer = p.aerosolTau * aerW[j] / aerSum;
+    var tauH2O = 0.008 * L.q * L.dp * 100 / GRAV;
+    var tauO3 = L.pMid < 250 ? 0.012 * p.o3Scale * L.dp / 240 : 0;
+    L.swParts = [
+      { tau: tauRay, omega: 1.0, g: 0.0 },
+      { tau: tauAer, omega: 0.95, g: 0.65 },
+      { tau: tauH2O, omega: 0.0, g: 0.0 },
+      { tau: tauO3, omega: 0.0, g: 0.0 }
+    ];
+  }
+  return layers;
+}
+function combineSW(parts) {
+  var tau = 0, wTau = 0, wgTau = 0;
+  parts.forEach(function (s) { tau += s.tau; wTau += s.omega * s.tau; wgTau += s.g * s.omega * s.tau; });
+  return { tau: tau, omega: tau > 0 ? wTau / tau : 1, g: wTau > 0 ? wgTau / wTau : 0 };
+}
+function cloudWeights(p, layers) {
+  // triangular spread in ln(p) around cloud top (schematic cloud thickness)
+  var w = layers.map(function (L) {
+    return Math.max(0, 1 - Math.abs(Math.log(L.pMid / p.cloudTop)) / 0.55);
+  });
+  var sum = w.reduce(function (a, b) { return a + b; }, 0);
+  if (sum <= 0) { w[cloudLayerIndex(p)] = 1; sum = 1; }
+  return w.map(function (x) { return x / sum; });
+}
+function cloudLayerIndex(p) {
+  for (var i = 0; i < NL; i++) if (p.cloudTop <= P_IF[i] && p.cloudTop > P_IF[i + 1]) return i;
+  return p.cloudTop >= P_SURF ? 0 : NL - 1;
+}
+
+/* Two-stream SW solver. layersTD: top->bottom [{tau,omega,g}].
+   Returns interface fluxes (index 0 = TOA): up, downDiffuse, beam. */
+function solveSW(layersTD, mu0, SIn, albedo) {
+  var n = layersTD.length, N = 2 * (n + 1);
+  var A = [], rhs = new Float64Array(N);
+  for (var r = 0; r < N; r++) A.push(new Float64Array(N));
+  var tauCum = [0];
+  layersTD.forEach(function (L) { tauCum.push(tauCum[tauCum.length - 1] + L.tau); });
+  var beam = tauCum.map(function (t) { return SIn * Math.exp(-t / mu0); });
+  // BC: no diffuse downwelling at TOA: I-_0 = 0
+  A[0][1] = 1; rhs[0] = 0;
+  var row = 1;
+  for (var k = 0; k < n; k++) {
+    var L = layersTD[k], h = L.tau, om = L.omega, g = L.g;
+    var alpha = 1 - om * (1 + g) / 2, beta = om * (1 - g) / 2;
+    var m00 = alpha / MU1, m01 = -beta / MU1, m10 = beta / MU1, m11 = -alpha / MU1;
+    var lam2 = Math.max(alpha * alpha - beta * beta, 0) / (MU1 * MU1);
+    var lam = Math.sqrt(lam2);
+    var ch = Math.cosh(lam * h);
+    var shOverLam = lam * h < 1e-6 ? h * (1 + lam2 * h * h / 6) : Math.sinh(lam * h) / lam;
+    var E00 = ch + shOverLam * m00, E01 = shOverLam * m01;
+    var E10 = shOverLam * m10, E11 = ch + shOverLam * m11;
+    // beam source s (particular solution c*exp(-tau/mu0), -(M+I/mu0)c = s)
+    var B = beam[k] / mu0;
+    var s0 = -(om / (2 * MU1)) * (1 - 3 * g * MU1 * mu0) * B;
+    var s1 = (om / (2 * MU1)) * (1 + 3 * g * MU1 * mu0) * B;
+    var a00 = m00 + 1 / mu0, a01 = m01, a10 = m10, a11 = m11 + 1 / mu0;
+    var det = a00 * a11 - a01 * a10;
+    var c0 = -(a11 * s0 - a01 * s1) / det;
+    var c1 = -(-a10 * s0 + a00 * s1) / det;
+    var eBeam = Math.exp(-h / mu0);
+    var b0 = c0 * eBeam - (E00 * c0 + E01 * c1);
+    var b1 = c1 * eBeam - (E10 * c0 + E11 * c1);
+    // x_{k+1} - E x_k = b
+    A[row][2 * (k + 1)] = 1; A[row][2 * k] = -E00; A[row][2 * k + 1] = -E01; rhs[row] = b0; row++;
+    A[row][2 * (k + 1) + 1] = 1; A[row][2 * k] = -E10; A[row][2 * k + 1] = -E11; rhs[row] = b1; row++;
+  }
+  // surface BC: I+_n = albedo * (I-_n + beam_surf/MU1)
+  A[row][2 * n] = 1; A[row][2 * n + 1] = -albedo; rhs[row] = albedo * beam[n] / MU1; row++;
+  var x = gaussSolve(A, rhs);
+  var up = [], downDiff = [];
+  for (var i2 = 0; i2 <= n; i2++) { up.push(MU1 * x[2 * i2]); downDiff.push(MU1 * x[2 * i2 + 1]); }
+  return { up: up, downDiffuse: downDiff, beam: beam };
+}
+function gaussSolve(A, b) {
+  var n = b.length, x = new Float64Array(n);
+  for (var col = 0; col < n; col++) {
+    var piv = col, best = Math.abs(A[col][col]);
+    for (var r = col + 1; r < n; r++) if (Math.abs(A[r][col]) > best) { best = Math.abs(A[r][col]); piv = r; }
+    if (piv !== col) {
+      var tmp = A[piv]; A[piv] = A[col]; A[col] = tmp;
+      var tb = b[piv]; b[piv] = b[col]; b[col] = tb;
+    }
+    var d = A[col][col];
+    for (var r2 = col + 1; r2 < n; r2++) {
+      var f = A[r2][col] / d;
+      if (f === 0) continue;
+      for (var c = col; c < n; c++) A[r2][c] -= f * A[col][c];
+      b[r2] -= f * b[col];
+    }
+  }
+  for (var i = n - 1; i >= 0; i--) {
+    var s = b[i];
+    for (var j = i + 1; j < n; j++) s -= A[i][j] * x[j];
+    x[i] = s / A[i][i];
+  }
+  return x;
+}
+
+/* one column (clear or cloudy) -> interface fluxes, index 0 = surface */
+function computeColumn(p, layers, cloudy) {
+  var Ts = p.TsC + 273.15;
+  var cw = cloudWeights(p, layers);
+  var eps = layers.map(function (L, i) {
+    var e = 1 - Math.exp(-1.66 * L.tauLW);
+    if (cloudy && cw[i] > 0) {
+      var eCloud = 1 - Math.exp(-0.35 * p.cloudTau * cw[i]);
+      e = 1 - (1 - e) * (1 - eCloud);
+    }
+    return e;
+  });
+  var lwUp = new Array(NL + 1), lwDown = new Array(NL + 1);
+  lwUp[0] = planck(Ts);
+  for (var i = 0; i < NL; i++)
+    lwUp[i + 1] = lwUp[i] * (1 - eps[i]) + eps[i] * planck(layers[i].T);
+  lwDown[NL] = 0;
+  for (var j = NL - 1; j >= 0; j--)
+    lwDown[j] = lwDown[j + 1] * (1 - eps[j]) + eps[j] * planck(layers[j].T);
+  // SW: build top-down layer list
+  var layersTD = [];
+  for (var k = NL - 1; k >= 0; k--) {
+    var parts = layers[k].swParts.slice();
+    if (cloudy && cw[k] > 0) parts.push({ tau: p.cloudTau * cw[k], omega: 0.999, g: 0.9 });
+    layersTD.push(combineSW(parts));
+  }
+  var mu0 = Math.max(0.02, Math.cos(p.zenithDeg * Math.PI / 180));
+  var SIn = S0 * mu0;
+  var sw = solveSW(layersTD, mu0, SIn, p.albedo);
+  var swUp = [], swDown = [];
+  for (var m = 0; m <= NL; m++) {          // convert TOA-first to surface-first
+    swUp.push(sw.up[NL - m]);
+    swDown.push(sw.downDiffuse[NL - m] + sw.beam[NL - m]);
+  }
+  return { lwUp: lwUp, lwDown: lwDown, swUp: swUp, swDown: swDown, eps: eps, SIn: SIn, mu0: mu0 };
+}
+
+function compute(params) {
+  var p = withDefaults(params);
+  var layers = buildLayers(p);
+  var clear = computeColumn(p, layers, false);
+  var cloudy = computeColumn(p, layers, true);
+  var f = Math.min(1, Math.max(0, p.cloudFrac));
+  function mix(a, b) { return a.map(function (v, i) { return (1 - f) * v + f * b[i]; }); }
+  var swUp = mix(clear.swUp, cloudy.swUp), swDown = mix(clear.swDown, cloudy.swDown);
+  var lwUp = mix(clear.lwUp, cloudy.lwUp), lwDown = mix(clear.lwDown, cloudy.lwDown);
+  var netDown = swUp.map(function (_, i) { return (swDown[i] - swUp[i]) + (lwDown[i] - lwUp[i]); });
+  var heating = layers.map(function (L, i) {
+    return GRAV / CP * (netDown[i + 1] - netDown[i]) / (L.dp * 100) * 86400;  // K/day
+  });
+  var Ts = p.TsC + 273.15, SIn = clear.SIn;
+  var diag = {
+    SIn: SIn, mu0: clear.mu0,
+    olr: lwUp[NL],
+    swReflected: swUp[NL],
+    planetaryAlbedo: SIn > 0 ? swUp[NL] / SIn : 0,
+    absorbedSW: SIn - swUp[NL],
+    surfaceSWNet: swDown[0] - swUp[0],
+    surfaceLWDown: lwDown[0], surfaceLWUp: lwUp[0],
+    surfaceLWNet: lwDown[0] - lwUp[0],
+    surfaceNet: netDown[0],
+    toaNet: netDown[NL],
+    atmAbsorption: netDown[NL] - netDown[0],
+    greenhouse: planck(Ts) - lwUp[NL],
+    surfaceEmission: planck(Ts)
+  };
+  // independent closure checks
+  var layerGainSum = 0;
+  heating.forEach(function (h, i) { layerGainSum += h * CP / GRAV * layers[i].dp * 100 / 86400; });
+  diag.closureResidual = diag.atmAbsorption - layerGainSum;
+  var atmSW = (SIn - swUp[NL]) - diag.surfaceSWNet;
+  diag.swAtmAbsorption = atmSW;
+  diag.clearOLR = clear.lwUp[NL];
+  diag.cloudyOLR = cloudy.lwUp[NL];
+  return {
+    params: p, layers: layers, heating: heating,
+    interfaces: { p: P_IF.slice(), swUp: swUp, swDown: swDown, lwUp: lwUp, lwDown: lwDown, netDown: netDown },
+    diag: diag
+  };
+}
+function equilibriumTs(params) {
+  var p = withDefaults(params), lo = -80, hi = 120;
+  p.TsC = lo; if (compute(p).diag.toaNet < 0) return null;
+  p.TsC = hi; if (compute(p).diag.toaNet > 0) return null;  // absorbed SW above OLR limit
+  for (var it = 0; it < 48; it++) {
+    var mid = (lo + hi) / 2;
+    p.TsC = mid;
+    if (compute(p).diag.toaNet > 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;   // deg C
+}
+
+/* ===== UI ===== */
+var PRESETS = {
+  present:   { TsC: 15, lapse: 6.5, co2: 420, ch4: 1900, rh: 80, cloudFrac: 50, cloudTop: 600, cloudTau: 2.5, albedo: 0.12, zenithDeg: 75, aerosolTau: 0.12 },
+  noghg:     { TsC: 15, lapse: 6.5, co2: 0, ch4: 0, rh: 0, cloudFrac: 0, cloudTop: 600, cloudTau: 6, albedo: 0.12, zenithDeg: 75, aerosolTau: 0 },
+  '2xco2':   { TsC: 15, lapse: 6.5, co2: 840, ch4: 1900, rh: 80, cloudFrac: 50, cloudTop: 600, cloudTau: 2.5, albedo: 0.12, zenithDeg: 75, aerosolTau: 0.12 },
+  highcloud: { TsC: 15, lapse: 6.5, co2: 420, ch4: 1900, rh: 80, cloudFrac: 80, cloudTop: 250, cloudTau: 2, albedo: 0.12, zenithDeg: 60, aerosolTau: 0.12 },
+  lowcloud:  { TsC: 15, lapse: 6.5, co2: 420, ch4: 1900, rh: 80, cloudFrac: 80, cloudTop: 850, cloudTau: 12, albedo: 0.12, zenithDeg: 60, aerosolTau: 0.12 },
+  snow:      { TsC: -5, lapse: 6.5, co2: 420, ch4: 1900, rh: 60, cloudFrac: 30, cloudTop: 700, cloudTau: 6, albedo: 0.8, zenithDeg: 60, aerosolTau: 0.05 }
+};
+var FIELDS = [
+  ['Ts', 'TsC', function (v) { return v.toFixed(1) + ' °C'; }],
+  ['lapse', 'lapse', function (v) { return v.toFixed(1) + ' K/km'; }],
+  ['co2', 'co2', function (v) { return v.toFixed(0) + ' ppm'; }],
+  ['ch4', 'ch4', function (v) { return v.toFixed(0) + ' ppb'; }],
+  ['rh', 'rh', function (v) { return v.toFixed(0) + ' %'; }],
+  ['cf', 'cloudFracPct', function (v) { return v.toFixed(0) + ' %'; }],
+  ['ct', 'cloudTop', function (v) { return v.toFixed(0) + ' hPa'; }],
+  ['ctau', 'cloudTau', function (v) { return v.toFixed(1); }],
+  ['alb', 'albedo', function (v) { return v.toFixed(2); }],
+  ['zen', 'zenithDeg', function (v) { return v.toFixed(0) + '°'; }],
+  ['aer', 'aerosolTau', function (v) { return v.toFixed(2); }]
+];
+function $(id) { return document.getElementById(id); }
+function readParams() {
+  var p = {};
+  FIELDS.forEach(function (fd) { p[fd[1]] = parseFloat($('in-' + fd[0]).value); });
+  p.cloudFrac = p.cloudFracPct / 100; delete p.cloudFracPct;
+  return p;
+}
+function fmt(x, d) { return x.toFixed(d); }
+var lastResult = null;
+function update() {
+  FIELDS.forEach(function (fd) {
+    $('v-' + fd[0]).textContent = fd[2](parseFloat($('in-' + fd[0]).value));
+  });
+  var params = readParams();
+  var res = compute(params);
+  lastResult = res;
+  var d = res.diag;
+  var eq = equilibriumTs(params);
+  var items = [
+    ['入射短波（TOA）', fmt(d.SIn, 0)], ['反射短波', fmt(d.swReflected, 0)],
+    ['行星反照率', fmt(d.planetaryAlbedo, 3)], ['吸收短波', fmt(d.absorbedSW, 0)],
+    ['OLR（出射長波）', fmt(d.olr, 0)], ['溫室效應 G', fmt(d.greenhouse, 0)],
+    ['地表向下長波', fmt(d.surfaceLWDown, 0)], ['地表淨輻射', fmt(d.surfaceNet, 0)],
+    ['大氣頂淨通量', fmt(d.toaNet, 1)], ['大氣吸收（淨）', fmt(d.atmAbsorption, 0)],
+    ['平衡地表溫度', eq === null ? '無平衡*' : fmt(eq, 1) + ' °C']
+  ];
+  $('stats').innerHTML = items.map(function (it) {
+    return '<div class="stat"><div class="k">' + it[0] + '</div><div class="v">' + it[1] +
+      (it[1].indexOf('°C') < 0 && it[0] !== '行星反照率' ? ' <span class="u">W/m²</span>' : '') + '</div></div>';
+  }).join('');
+  $('closure').textContent = '能量閉合檢查：TOA 淨通量 − 地表淨通量 − 逐層加熱率積分 = ' +
+    d.closureResidual.toExponential(1) + ' W/m²（應為數值零）；晴空 OLR = ' + fmt(d.clearOLR, 0) +
+    '，有雲柱 OLR = ' + fmt(d.cloudyOLR, 0) + ' W/m²。';
+  drawFlux(res); drawHeat(res);
+}
+function ctx2d(id) {
+  var cv = $(id); if (!cv || !cv.getContext) return null;
+  try { return cv.getContext('2d'); } catch (e) { return null; }
+}
+function pressureY(cv, p) {
+  var T = 16, B = 34;
+  var f = Math.log(p / P_TOA) / Math.log(P_SURF / P_TOA);
+  return T + f * (cv.height - T - B);
+}
+function axes(cv, c, xMin, xMax, xLabel) {
+  var L = 52, R = 14, T = 16, B = 34;
+  c.strokeStyle = '#2a3757'; c.fillStyle = '#a3aec9'; c.font = '11px system-ui';
+  [1000, 700, 500, 300, 200, 100, 50, 10].forEach(function (p) {
+    var y = pressureY(cv, p);
+    c.beginPath(); c.moveTo(L, y); c.lineTo(cv.width - R, y); c.stroke();
+    c.fillText(p + '', 18, y + 4);
+  });
+  c.fillText('hPa', 18, T - 4);
+  c.fillText(xLabel, cv.width / 2 - 40, cv.height - 8);
+  function X(v) { return L + (v - xMin) / (xMax - xMin) * (cv.width - L - R); }
+  for (var i = 0; i <= 4; i++) {
+    var v = xMin + (xMax - xMin) * i / 4;
+    c.fillText(fmt(v, Math.abs(xMax - xMin) < 10 ? 1 : 0), X(v) - 10, cv.height - B + 16);
+    c.beginPath(); c.moveTo(X(v), T); c.lineTo(X(v), cv.height - B); c.stroke();
+  }
+  return X;
+}
+function drawFlux(res) {
+  var cv = $('cv-flux'), c = ctx2d('cv-flux'); if (!c) return;
+  c.clearRect(0, 0, cv.width, cv.height);
+  var X = axes(cv, c, 0, 500, '通量 W/m²');
+  var series = [
+    [res.interfaces.swDown, '#ffd54f'], [res.interfaces.swUp, '#ff8a65'],
+    [res.interfaces.lwDown, '#64b5f6'], [res.interfaces.lwUp, '#ba68c8']
+  ];
+  series.forEach(function (s) {
+    c.strokeStyle = s[1]; c.lineWidth = 2; c.beginPath();
+    s[0].forEach(function (v, i) {
+      var x = X(Math.min(500, v)), y = pressureY(cv, res.interfaces.p[i]);
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    });
+    c.stroke(); c.lineWidth = 1;
+  });
+}
+function drawHeat(res) {
+  var cv = $('cv-heat'), c = ctx2d('cv-heat'); if (!c) return;
+  c.clearRect(0, 0, cv.width, cv.height);
+  var hMax = Math.max(2, Math.max.apply(null, res.heating.map(Math.abs))) * 1.1;
+  var X = axes(cv, c, -hMax, hMax, '加熱率 K/day');
+  c.strokeStyle = '#a3aec9';
+  c.beginPath(); c.moveTo(X(0), 16); c.lineTo(X(0), cv.height - 34); c.stroke();
+  res.heating.forEach(function (h, i) {
+    var yTop = pressureY(cv, res.layers[i].pTop), yBot = pressureY(cv, res.layers[i].pBot);
+    c.fillStyle = h >= 0 ? '#ff8a65' : '#64b5f6';
+    var x0 = X(0), x1 = X(h);
+    c.fillRect(Math.min(x0, x1), yTop, Math.abs(x1 - x0), Math.max(1, yBot - yTop - 1));
+  });
+}
+function applyPreset(name) {
+  var p = PRESETS[name];
+  FIELDS.forEach(function (fd) {
+    var key = fd[1] === 'cloudFracPct' ? 'cloudFrac' : fd[1];
+    if (p[key] != null) $('in-' + fd[0]).value = p[key];
+  });
+  Object.keys(PRESETS).forEach(function (k) {
+    $('preset-' + k).classList.toggle('on', k === name);
+  });
+  update();
+}
+FIELDS.forEach(function (fd) {
+  $('in-' + fd[0]).addEventListener('input', function () {
+    Object.keys(PRESETS).forEach(function (k) { $('preset-' + k).classList.remove('on'); });
+    update();
+  });
+});
+Object.keys(PRESETS).forEach(function (k) {
+  $('preset-' + k).addEventListener('click', function () { applyPreset(k); });
+});
+update();
+
+window.__app = {
+  SIGMA: SIGMA, S0: S0, NL: NL, P_IF: P_IF, DEFAULTS: DEFAULTS, PRESETS: PRESETS,
+  planck: planck, compute: compute, computeColumn: computeColumn,
+  buildLayers: buildLayers, solveSW: solveSW, combineSW: combineSW,
+  equilibriumTs: equilibriumTs, cloudLayerIndex: cloudLayerIndex, cloudWeights: cloudWeights,
+  getResult: function () { return lastResult; }
+};
+</script>
+</body>
+</html>
